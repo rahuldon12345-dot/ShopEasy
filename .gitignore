@@ -17,3 +17,6 @@ debug.log
 .venv/
 __pycache__/
 *.pyc
+
+video/out/
+video/*.mp4

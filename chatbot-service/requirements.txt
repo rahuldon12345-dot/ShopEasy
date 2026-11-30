@@ -1,4 +1,0 @@
-Flask
-Flask-CORS
-python-dotenv
-requests
