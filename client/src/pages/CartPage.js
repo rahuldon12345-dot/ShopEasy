@@ -12,8 +12,12 @@ function CartPage() {
     error, // Error from context, if any
     updateCartItemQuantity,
     removeFromCart,
-    clearCart,
+    placeOrder,
   } = useCart();
+
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [orderError, setOrderError] = useState(null);
 
   // Local state for managing UI during updates, separate from global cart loading
   const [isUpdatingLocal, setIsUpdatingLocal] = useState(false);
@@ -33,9 +37,14 @@ function CartPage() {
 
   const handleCheckout = async () => {
     setIsUpdatingLocal(true);
-    const result = await clearCart(); // Use context function
+    setOrderError(null);
+    const result = await placeOrder(customerName, customerEmail);
     if (result.success) {
-      alert('✓ Checkout successful! Thank you for your purchase.');
+      alert(`✓ Order #${result.order.id} confirmed! Total $${result.order.total.toFixed(2)}. Thank you for your purchase.`);
+      setCustomerName('');
+      setCustomerEmail('');
+    } else {
+      setOrderError(result.message);
     }
     setIsUpdatingLocal(false);
   };
@@ -79,9 +88,10 @@ function CartPage() {
           <div className="cart-items">
             {cartItems.map((item) => ( // Iterate over cartItems from context
               <div key={item.cart_id} className="cart-item"> {/* Assuming cart_id is unique for cart items */}
-                <div className="cart-item-emoji">{item.emoji}</div>
+                <div className="cart-item-emoji">📚</div>
                 <div className="cart-item-info">
-                  <h4>{item.name}</h4>
+                  <h4>{item.title}</h4>
+                  <div>{item.author}</div>
                   <div className="cart-item-price">${item.price}</div>
                 </div>
                 <div>
@@ -129,6 +139,24 @@ function CartPage() {
               <span>Total:</span>
               <span>${cartTotal}</span> {/* Use cartTotal from context */}
             </div>
+
+            <div className="form-group">
+              <input
+                type="text"
+                placeholder="Your name"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                style={{ width: '100%', padding: '0.5rem', marginBottom: '0.5rem' }}
+              />
+              <input
+                type="email"
+                placeholder="Email address"
+                value={customerEmail}
+                onChange={(e) => setCustomerEmail(e.target.value)}
+                style={{ width: '100%', padding: '0.5rem' }}
+              />
+            </div>
+            {orderError && <p style={{ color: 'red' }}>{orderError}</p>}
 
             <button
               className="btn btn-success"

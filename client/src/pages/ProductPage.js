@@ -20,7 +20,7 @@ function ProductPage() {
       console.log(`Fetching product ${id}...`); // Added for debugging
       try {
       setLoading(true);
-      const response = await axios.get(`/api/products/${id}`);
+      const response = await axios.get(`/api/books/${id}`);
       setProduct(response.data);
       setError(null);
     } catch (err) {
@@ -71,11 +71,12 @@ function ProductPage() {
         <div className="product-details">
           <div className="product-details-container">
             <div>
-              <div className="product-image">{product.emoji}</div>
+              <div className="product-image">📚</div>
             </div>
 
             <div className="product-info">
-              <h1>{product.name}</h1>
+              <h1>{product.title}</h1>
+              <p>by {product.author}</p>
               <p className="product-description">{product.description}</p>
 
               <div className="product-meta">
@@ -90,12 +91,12 @@ function ProductPage() {
                   </span>
                 </div>
                 <div className="meta-item">
-                  <span className="meta-label">Category</span>
-                  <span className="meta-value">{product.category}</span>
+                  <span className="meta-label">Genre</span>
+                  <span className="meta-value">{product.genre}</span>
                 </div>
                 <div className="meta-item">
-                  <span className="meta-label">Product ID</span>
-                  <span className="meta-value">#{product.id}</span>
+                  <span className="meta-label">ISBN</span>
+                  <span className="meta-value">{product.isbn}</span>
                 </div>
               </div>
 

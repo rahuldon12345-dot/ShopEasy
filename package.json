@@ -1,15 +1,22 @@
 {
-  "name": "shopease-ecommerce",
+  "name": "bookstore-ecommerce",
   "version": "1.0.0",
-  "description": "3-tier e-commerce website with React frontend, Node.js backend, and SQL database",
+  "description": "Bookstore REST API (Express + SQLite) with a React storefront",
   "main": "server/index.js",
   "scripts": {
     "start": "concurrently \"npm run server\" \"npm run client\"",
     "server": "cd server && node index.js",
     "client": "cd client && npm start",
-    "install-all": "npm install && cd server && npm install && cd ../client && npm install"
+    "install-all": "npm install && cd server && npm install && cd ../client && npm install",
+    "test": "cd server && npm test"
   },
-  "keywords": ["ecommerce", "react", "nodejs", "sql"],
+  "keywords": [
+    "bookstore",
+    "ecommerce",
+    "express",
+    "sqlite",
+    "react"
+  ],
   "author": "",
   "license": "MIT",
   "devDependencies": {

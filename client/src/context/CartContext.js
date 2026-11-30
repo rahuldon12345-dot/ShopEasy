@@ -19,10 +19,9 @@ export const CartProvider = ({ children }) => {
     setError(null);
     try {
       const response = await axios.get('/api/cart');
-      console.log("Cart API response:", response.data); // Log the full response data
       setCartItems(response.data.items);
-      setCartCount(response.data.items.reduce((sum, item) => sum + item.quantity, 0));
-      setCartTotal(response.data.total);
+      setCartCount(response.data.item_count);
+      setCartTotal(Number(response.data.total).toFixed(2));
     } catch (err) {
       console.error("Failed to fetch cart:", err);
       setError("Failed to load cart data.");
@@ -41,14 +40,17 @@ export const CartProvider = ({ children }) => {
     return () => window.removeEventListener('cart-updated', fetchCart);
   }, [fetchCart]);
 
-  const addToCart = async (productId, quantity) => {
+  // The API returns { error: { code, message, details } } on failure
+  const apiMessage = (err, fallback) => err.response?.data?.error?.message || fallback;
+
+  const addToCart = async (bookId, quantity) => {
     try {
-      await axios.post('/api/cart', { product_id: productId, quantity });
+      await axios.post('/api/cart', { book_id: bookId, quantity });
       await fetchCart();
       return { success: true, message: 'Item added to cart!' };
     } catch (err) {
       console.error("Failed to add to cart:", err);
-      return { success: false, message: 'Failed to add item to cart.' };
+      return { success: false, message: apiMessage(err, 'Failed to add item to cart.') };
     }
   };
 
@@ -74,15 +76,17 @@ export const CartProvider = ({ children }) => {
     }
   };
 
-  const clearCart = async () => {
+  // Converts the cart into an order (stock is checked and reduced on the server)
+  const placeOrder = async (customer_name, customer_email) => {
     try {
-      // Assuming checkout clears the cart on the backend
-      await axios.post('/api/cart/checkout/process');
-      await fetchCart(); // Re-fetch cart to show it's empty
-      return { success: true, message: 'Cart cleared successfully!' };
+      const response = await axios.post('/api/orders', { customer_name, customer_email });
+      await fetchCart(); // cart is now empty
+      return { success: true, order: response.data };
     } catch (err) {
-      console.error("Failed to clear cart:", err);
-      return { success: false, message: 'Failed to clear cart.' };
+      console.error("Failed to place order:", err);
+      const details = err.response?.data?.error?.details;
+      const base = apiMessage(err, 'Failed to place order.');
+      return { success: false, message: details ? `${base}: ${details.join('; ')}` : base };
     }
   };
 
@@ -96,7 +100,7 @@ export const CartProvider = ({ children }) => {
     addToCart,
     updateCartItemQuantity,
     removeFromCart,
-    clearCart,
+    placeOrder,
   };
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
