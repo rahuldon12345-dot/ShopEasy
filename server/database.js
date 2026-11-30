@@ -2,154 +2,182 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
 
-const dataDir = path.join(__dirname, 'data');
-const dbPath = path.join(dataDir, 'shopease.db');
+// DB_PATH can be overridden (":memory:" is used by the test suite)
+const dbPath = process.env.DB_PATH || path.join(__dirname, 'data', 'bookstore.db');
 
-// Ensure data directory exists
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+if (dbPath !== ':memory:') {
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 }
 
 const db = new sqlite3.Database(dbPath, (err) => {
   if (err) {
     console.error('Database connection error:', err);
-  } else {
+  } else if (process.env.NODE_ENV !== 'test') {
     console.log('Connected to SQLite database:', dbPath);
   }
 });
 
-// Promisify database operations
-const run = (sql, params = []) => {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, function(err) {
+// Promisified helpers (always use bound parameters, never string concatenation)
+const run = (sql, params = []) =>
+  new Promise((resolve, reject) => {
+    db.run(sql, params, function (err) {
       if (err) reject(err);
       else resolve({ id: this.lastID, changes: this.changes });
     });
   });
-};
 
-const get = (sql, params = []) => {
-  return new Promise((resolve, reject) => {
-    db.get(sql, params, (err, row) => {
-      if (err) reject(err);
-      else resolve(row);
-    });
+const get = (sql, params = []) =>
+  new Promise((resolve, reject) => {
+    db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)));
   });
-};
 
-const all = (sql, params = []) => {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (err, rows) => {
-      if (err) reject(err);
-      else resolve(rows);
-    });
+const all = (sql, params = []) =>
+  new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
   });
-};
 
-// Initialize database schema
-const initialize = async () => {
-  try {
-    // Create products table
-    await run(`
-      CREATE TABLE IF NOT EXISTS products (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        description TEXT,
-        price REAL NOT NULL,
-        stock INTEGER NOT NULL,
-        category TEXT,
-        emoji TEXT,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
-    // Create cart table
-    await run(`
-      CREATE TABLE IF NOT EXISTS cart (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        product_id INTEGER NOT NULL,
-        quantity INTEGER NOT NULL,
-        added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (product_id) REFERENCES products(id)
-      )
-    `);
-
-    // Create reviews table
-    await run(`
-      CREATE TABLE IF NOT EXISTS reviews (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        product_id INTEGER NOT NULL,
-        author TEXT NOT NULL,
-        rating INTEGER NOT NULL,
-        comment TEXT,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (product_id) REFERENCES products(id)
-      )
-    `);
-
-    // Seed sample data if tables are empty
-    const productCount = await get('SELECT COUNT(*) as count FROM products');
-    if (productCount.count === 0) {
-      await seedSampleData();
+// A single SQLite connection is shared by all requests, so transactions are
+// queued to stop two requests interleaving statements inside one transaction.
+let txQueue = Promise.resolve();
+const transaction = (fn) => {
+  const result = txQueue.then(async () => {
+    await run('BEGIN IMMEDIATE');
+    try {
+      const value = await fn();
+      await run('COMMIT');
+      return value;
+    } catch (err) {
+      await run('ROLLBACK');
+      throw err;
     }
+  });
+  txQueue = result.catch(() => {});
+  return result;
+};
 
+const initialize = async () => {
+  await run('PRAGMA foreign_keys = ON');
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS books (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      author TEXT NOT NULL,
+      isbn TEXT NOT NULL UNIQUE,
+      genre TEXT NOT NULL,
+      description TEXT,
+      price REAL NOT NULL CHECK (price >= 0),
+      stock INTEGER NOT NULL CHECK (stock >= 0),
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await run('CREATE INDEX IF NOT EXISTS idx_books_genre ON books(genre)');
+  await run('CREATE INDEX IF NOT EXISTS idx_books_author ON books(author)');
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_id INTEGER NOT NULL,
+      author TEXT NOT NULL,
+      rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+      comment TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (book_id) REFERENCES books(id)
+    )
+  `);
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS cart (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_id INTEGER NOT NULL UNIQUE,
+      quantity INTEGER NOT NULL CHECK (quantity > 0),
+      added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (book_id) REFERENCES books(id)
+    )
+  `);
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_name TEXT NOT NULL,
+      customer_email TEXT NOT NULL,
+      total REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'confirmed',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await run(`
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      book_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      unit_price REAL NOT NULL,
+      quantity INTEGER NOT NULL CHECK (quantity > 0),
+      FOREIGN KEY (order_id) REFERENCES orders(id),
+      FOREIGN KEY (book_id) REFERENCES books(id)
+    )
+  `);
+
+  const { count } = await get('SELECT COUNT(*) AS count FROM books');
+  if (count === 0 && process.env.SEED_DATA !== 'false') {
+    await seedSampleData();
+  }
+
+  if (process.env.NODE_ENV !== 'test') {
     console.log('Database initialized successfully');
-  } catch (err) {
-    console.error('Database initialization error:', err);
-    throw err;
   }
 };
 
-// Seed sample products and reviews
+const BOOKS = [
+  ['1984', 'George Orwell', '9780451524935', 'Classics', 'A dystopian novel about surveillance and totalitarian control.', 9.99, 40],
+  ['To Kill a Mockingbird', 'Harper Lee', '9780061120084', 'Classics', 'A story of racial injustice and childhood in the American South.', 10.99, 35],
+  ['The Great Gatsby', 'F. Scott Fitzgerald', '9780743273565', 'Classics', 'Jazz Age tragedy of wealth, love and the American dream.', 8.99, 50],
+  ['Pride and Prejudice', 'Jane Austen', '9780141439518', 'Classics', 'A witty romance of manners, marriage and misjudgment.', 7.99, 45],
+  ['The Catcher in the Rye', 'J.D. Salinger', '9780316769488', 'Classics', 'A teenager narrates a few days of alienation in New York.', 9.49, 30],
+  ['Brave New World', 'Aldous Huxley', '9780060850524', 'Science Fiction', 'A future society engineered for stability at the cost of freedom.', 10.49, 38],
+  ['Dune', 'Frank Herbert', '9780441172719', 'Science Fiction', 'Epic of politics, religion and ecology on the desert planet Arrakis.', 12.99, 25],
+  ['The Martian', 'Andy Weir', '9780553418026', 'Science Fiction', 'An astronaut stranded on Mars improvises his way to survival.', 11.99, 42],
+  ['The Hobbit', 'J.R.R. Tolkien', '9780547928227', 'Fantasy', 'Bilbo Baggins joins a company of dwarves on a quest for treasure.', 11.49, 55],
+  ["Harry Potter and the Sorcerer's Stone", 'J.K. Rowling', '9780590353427', 'Fantasy', 'A boy discovers he is a wizard and starts at Hogwarts.', 12.49, 60],
+  ['The Alchemist', 'Paulo Coelho', '9780062315007', 'Fiction', 'A shepherd travels in search of his personal legend.', 9.99, 48],
+  ['Gone Girl', 'Gillian Flynn', '9780307588371', 'Mystery', 'A wife disappears and her husband becomes the prime suspect.', 10.99, 33],
+  ['The Da Vinci Code', 'Dan Brown', '9780307474278', 'Mystery', 'A symbologist chases clues across Europe in a race against time.', 9.99, 37],
+  ['Clean Code', 'Robert C. Martin', '9780132350884', 'Technology', 'A handbook of agile software craftsmanship.', 39.99, 20],
+  ['The Pragmatic Programmer', 'Andrew Hunt and David Thomas', '9780135957059', 'Technology', 'Practical advice for working programmers.', 44.99, 18],
+  ['Design Patterns', 'Erich Gamma et al.', '9780201633610', 'Technology', 'Elements of reusable object-oriented software.', 49.99, 15],
+  ['Sapiens', 'Yuval Noah Harari', '9780062316110', 'Non-Fiction', 'A brief history of humankind.', 14.99, 44],
+  ['Educated', 'Tara Westover', '9780399590504', 'Non-Fiction', 'A memoir of growing up in a survivalist family and seeking education.', 13.99, 28],
+  ['Thinking, Fast and Slow', 'Daniel Kahneman', '9780374533557', 'Non-Fiction', 'How two systems of thought shape our judgments and choices.', 14.49, 26],
+  ['Atomic Habits', 'James Clear', '9780735211292', 'Self-Help', 'Small changes that compound into remarkable results.', 16.99, 70],
+];
+
+const REVIEWS = [
+  [1, 'Asha', 5, 'Still chillingly relevant.'],
+  [1, 'Ben', 4, 'Bleak but brilliant.'],
+  [7, 'Chen', 5, 'World-building at its best.'],
+  [9, 'Dara', 5, 'A perfect adventure.'],
+  [14, 'Elena', 5, 'Changed how I write code.'],
+  [20, 'Farid', 4, 'Practical and easy to apply.'],
+];
+
 const seedSampleData = async () => {
-  const products = [
-    { name: 'Wireless Headphones', price: 79.99, stock: 50, emoji: '🎧' },
-    { name: 'USB-C Cable', price: 19.99, stock: 100, emoji: '🔌' },
-    { name: 'Phone Case', price: 14.99, stock: 75, emoji: '📱' },
-    { name: 'Screen Protector', price: 9.99, stock: 150, emoji: '🛡️' },
-    { name: 'Portable Charger', price: 39.99, stock: 60, emoji: '🔋' },
-    { name: 'Laptop Stand', price: 34.99, stock: 45, emoji: '💻' },
-    { name: 'Mechanical Keyboard', price: 89.99, stock: 30, emoji: '⌨️' },
-    { name: 'Gaming Mouse', price: 49.99, stock: 40, emoji: '🖱️' },
-    { name: 'Monitor Light', price: 29.99, stock: 55, emoji: '💡' },
-    { name: 'Webcam HD', price: 59.99, stock: 35, emoji: '📷' },
-    { name: 'USB Hub', price: 24.99, stock: 80, emoji: '🔗' },
-    { name: 'Cooling Pad', price: 34.99, stock: 50, emoji: '❄️' },
-    { name: 'Document Camera', price: 99.99, stock: 20, emoji: '📄' },
-    { name: 'Desk Lamp', price: 44.99, stock: 40, emoji: '🕯️' },
-    { name: 'HDMI Cable', price: 12.99, stock: 120, emoji: '📺' },
-    { name: 'Mouse Pad', price: 15.99, stock: 90, emoji: '🖌️' },
-    { name: 'Adapter Set', price: 22.99, stock: 70, emoji: '🔄' },
-    { name: 'Surge Protector', price: 34.99, stock: 65, emoji: '⚡' },
-    { name: 'Bluetooth Speaker', price: 69.99, stock: 45, emoji: '🔊' },
-    { name: 'Phone Stand', price: 16.99, stock: 85, emoji: '🎯' }
-  ];
-
-  for (const product of products) {
+  for (const b of BOOKS) {
     await run(
-      'INSERT INTO products (name, description, price, stock, category, emoji) VALUES (?, ?, ?, ?, ?, ?)',
-      [product.name, `High-quality ${product.name.toLowerCase()}`, product.price, product.stock, 'Electronics', product.emoji]
+      'INSERT INTO books (title, author, isbn, genre, description, price, stock) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      b
     );
   }
-
-  // Add sample reviews for first 5 products
-  const reviews = [
-    { product_id: 1, author: 'John Doe', rating: 5, comment: 'Excellent sound quality!' },
-    { product_id: 1, author: 'Jane Smith', rating: 4, comment: 'Good battery life' },
-    { product_id: 2, author: 'Mike Johnson', rating: 5, comment: 'Fast charging' },
-    { product_id: 3, author: 'Sarah Williams', rating: 4, comment: 'Great protection' },
-    { product_id: 4, author: 'Tom Brown', rating: 5, comment: 'Crystal clear' },
-    { product_id: 5, author: 'Lisa Davis', rating: 5, comment: 'Reliable and affordable' },
-  ];
-
-  for (const review of reviews) {
-    await run(
-      'INSERT INTO reviews (product_id, author, rating, comment) VALUES (?, ?, ?, ?)',
-      [review.product_id, review.author, review.rating, review.comment]
-    );
+  for (const r of REVIEWS) {
+    await run('INSERT INTO reviews (book_id, author, rating, comment) VALUES (?, ?, ?, ?)', r);
   }
-
-  console.log('Sample data seeded successfully');
+  if (process.env.NODE_ENV !== 'test') {
+    console.log(`Seeded ${BOOKS.length} books`);
+  }
 };
 
-module.exports = { db, run, get, all, initialize };
+const close = () =>
+  new Promise((resolve, reject) => db.close((err) => (err ? reject(err) : resolve())));
+
+module.exports = { db, run, get, all, transaction, initialize, close };
