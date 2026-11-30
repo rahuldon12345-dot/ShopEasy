@@ -1,0 +1,18 @@
+{
+  "name": "shopease-ecommerce",
+  "version": "1.0.0",
+  "description": "3-tier e-commerce website with React frontend, Node.js backend, and SQL database",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "concurrently \"npm run server\" \"npm run client\"",
+    "server": "cd server && node index.js",
+    "client": "cd client && npm start",
+    "install-all": "npm install && cd server && npm install && cd ../client && npm install"
+  },
+  "keywords": ["ecommerce", "react", "nodejs", "sql"],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "concurrently": "^8.2.0"
+  }
+}
