@@ -7,8 +7,8 @@ const INITIAL_MESSAGES = [
   {
     id: 1,
     role: 'bot',
-    text: "👋 Hi! I'm your AI Bookstore Assistant. I can recommend books by genre, author or price, search our catalogue, or add books directly to your cart!",
-    suggestions: ['Recommend a book', 'Sci-Fi books', 'Books under $15', 'Shipping policy'],
+    text: "👋 Hi! I'm your AI Bookstore Assistant. Ask me for recommendations or say things like 'Add 1984 book to my shopping list'!",
+    suggestions: ['Add 1984 to my shopping list', 'Recommend a book', 'Sci-Fi books', 'Books under $15'],
   },
 ];
 
@@ -26,15 +26,15 @@ export default function Chatbot() {
     }
   }, [messages, isOpen]);
 
-  const handleAddToCart = async (book) => {
-    const res = await addToCart(book.id, 1);
+  const handleAddToCart = async (book, qty = 1) => {
+    const res = await addToCart(book.id, qty);
     if (res.success) {
       setMessages((prev) => [
         ...prev,
         {
           id: Date.now(),
           role: 'bot',
-          text: `✅ Added "${book.title}" to your cart ($${book.price.toFixed(2)})!`,
+          text: `✅ Added ${qty > 1 ? `${qty} copies of ` : ''}"${book.title}" to your cart ($${(book.price * qty).toFixed(2)})!`,
         },
       ]);
     } else {
@@ -50,28 +50,57 @@ export default function Chatbot() {
   };
 
   const processQuery = async (queryText) => {
-    const text = queryText.toLowerCase().trim();
+    const raw = queryText.trim();
+    const text = raw.toLowerCase();
 
-    // 1. Check for Add to cart command
-    const addMatch = text.match(/(?:add|buy|cart)\s+(?:a\s+copy\s+of\s+)?["']?([^"']+)["']?/i);
-    if (addMatch && !text.includes('how to') && !text.includes('policy')) {
-      const bookQuery = addMatch[1].replace(/to\s+(?:the\s+)?cart/i, '').trim();
-      if (bookQuery) {
+    // 1. Intelligent Add-to-Cart / Shopping List intent matcher
+    // Handles:
+    // - "add 1984 book to my shopping list"
+    // - "add 1984 to my cart"
+    // - "add 2 copies of dune to my shopping list"
+    // - "put clean code in my cart"
+    // - "buy atomic habits"
+    const isAddIntent = /(?:add|put|place|buy|cart)\b/i.test(text) && !text.includes('how to') && !text.includes('policy');
+
+    if (isAddIntent) {
+      // Extract quantity (e.g. "2 copies of", "3x", "quantity 2")
+      let quantity = 1;
+      const qtyMatch = text.match(/(?:(?:add|put|place)\s+)?(\d+)\s*(?:copies\s+of|x|copies)?/i);
+      if (qtyMatch && Number(qtyMatch[1]) > 0 && Number(qtyMatch[1]) < 100) {
+        // Only treat as quantity if it's not the book title itself (like '1984')
+        if (qtyMatch[1] !== '1984') {
+          quantity = parseInt(qtyMatch[1], 10);
+        }
+      }
+
+      // Clean the query to isolate the book title/keyword
+      let cleanTitle = text
+        .replace(/^(?:please\s+)?(?:add|put|place|buy|cart)\s+/i, '')
+        .replace(/(?:to|in|into|onto)\s+(?:my\s+|the\s+)?(?:shopping\s+)?(?:list|cart|bag|basket)\b.*/i, '')
+        .replace(/^(?:\d+\s+)?(?:copies\s+of|copy\s+of)\s+/i, '')
+        .replace(/\b(?:the\s+book|book|novel)\b/gi, '')
+        .replace(/['"]/g, '')
+        .trim();
+
+      if (cleanTitle) {
         try {
-          const res = await axios.get('/api/books', { params: { search: bookQuery, limit: 1 } });
-          if (res.data.data.length > 0) {
-            const book = res.data.data[0];
-            const cartRes = await addToCart(book.id, 1);
+          const res = await axios.get('/api/books', { params: { search: cleanTitle, limit: 3 } });
+          if (res.data.data && res.data.data.length > 0) {
+            const matchedBook = res.data.data[0];
+            const cartRes = await addToCart(matchedBook.id, quantity);
             if (cartRes.success) {
               return {
-                text: `✅ Added "${book.title}" by ${book.author} to your cart for $${book.price.toFixed(2)}!`,
-                books: [book],
+                text: `✅ Added "${matchedBook.title}" by ${matchedBook.author} to your shopping list / cart (${quantity} copy for $${(matchedBook.price * quantity).toFixed(2)})!`,
+                books: [matchedBook],
               };
             }
-            return { text: `⚠️ Couldn't add "${book.title}": ${cartRes.message}` };
+            return {
+              text: `⚠️ Found "${matchedBook.title}" but could not add to cart: ${cartRes.message}`,
+              books: [matchedBook],
+            };
           }
         } catch (err) {
-          console.error(err);
+          console.error('Error searching book for cart:', err);
         }
       }
     }
@@ -101,7 +130,7 @@ export default function Chatbot() {
       }
     }
 
-    if (text.includes('tech') || text.includes('coding') || text.includes('programming')) {
+    if (text.includes('tech') || text.includes('coding') || text.includes('programming') || text.includes('software')) {
       try {
         const res = await axios.get('/api/books', { params: { genre: 'Technology', limit: 3 } });
         return {
@@ -131,7 +160,7 @@ export default function Chatbot() {
     // 4. Shipping & policy FAQs
     if (text.includes('shipping') || text.includes('delivery')) {
       return {
-        text: "🚚 Standard Shipping is FREE on all orders! Digital invoices and instant order confirmations are issued immediately upon checkout.",
+        text: "🚚 Standard Shipping is FREE on all orders! Digital order confirmations are issued immediately upon checkout.",
         suggestions: ['Recommend a book', 'Books under $15'],
       };
     }
@@ -155,13 +184,15 @@ export default function Chatbot() {
       }
     }
 
-    // 5. General search by keyword
+    // 5. General search by keyword (e.g. "1984", "George Orwell", "Dune")
     try {
-      const cleanSearch = text.replace(/(?:recommend|find|search|show me|tell me about|book|books)/gi, '').trim();
+      const cleanSearch = text
+        .replace(/(?:recommend|find|search|show me|tell me about|look up|the|book|books)/gi, '')
+        .trim();
       const res = await axios.get('/api/books', { params: { search: cleanSearch || undefined, limit: 3 } });
-      if (res.data.data.length > 0) {
+      if (res.data.data && res.data.data.length > 0) {
         return {
-          text: `Here are matching books from our bookstore:`,
+          text: `Here are matching books from our collection:`,
           books: res.data.data,
         };
       }
@@ -170,8 +201,8 @@ export default function Chatbot() {
     }
 
     return {
-      text: "I can help you discover books by title, author, or genre (e.g. 'Sci-Fi books', 'Clean Code', 'Books under $15'), or add books to your cart!",
-      suggestions: ['Recommend a book', 'Sci-Fi books', 'Books under $15', 'Shipping policy'],
+      text: "I can help you find books (e.g. '1984', 'Sci-Fi books', 'Books under $15') or add them to your shopping list (e.g. 'Add 1984 book to my shopping list')!",
+      suggestions: ['Add 1984 to my shopping list', 'Sci-Fi books', 'Books under $15', 'Shipping policy'],
     };
   };
 
@@ -299,7 +330,7 @@ export default function Chatbot() {
             <input
               type="text"
               className="chatbot-input"
-              placeholder="Ask for recommendations, e.g. 'Sci-Fi'..."
+              placeholder="e.g. 'Add 1984 book to my shopping list'..."
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
