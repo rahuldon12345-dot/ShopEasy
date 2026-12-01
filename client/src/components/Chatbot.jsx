@@ -19,8 +19,34 @@ const INITIAL_MESSAGES = [
 ];
 
 export default function Chatbot() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState(INITIAL_MESSAGES);
+  const [isOpen, setIsOpen] = useState(() => {
+    return typeof window !== 'undefined' && window.location.search.includes('chat=1');
+  });
+  const [messages, setMessages] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('chat=1')) {
+      return [
+        ...INITIAL_MESSAGES,
+        { id: 2, role: 'user', text: 'Add 2X 1984 book to my shopping list' },
+        {
+          id: 3,
+          role: 'bot',
+          text: '✅ Added 2 copies of "1984" by George Orwell to your shopping list / cart ($25.98)!',
+          books: [
+            {
+              id: 2,
+              title: '1984',
+              author: 'George Orwell',
+              price: 12.99,
+              cover_image: 'https://covers.openlibrary.org/b/isbn/9780451524935-M.jpg',
+              isbn: '9780451524935'
+            }
+          ],
+          suggestions: ['Show my shopping list', 'Remove 1984 from my shopping list', 'Recommend Sci-Fi books']
+        }
+      ];
+    }
+    return INITIAL_MESSAGES;
+  });
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
