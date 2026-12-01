@@ -1,15 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useCart } from '../context/CartContext'; // Import useCart hook
+import { useCart } from '../context/CartContext';
 
 function CartPage() {
   const navigate = useNavigate();
-  // Use the useCart hook to get all necessary cart state and functions
   const {
     cartItems,
     cartTotal,
     loadingCart,
-    error, // Error from context, if any
+    error,
     updateCartItemQuantity,
     removeFromCart,
     placeOrder,
@@ -18,20 +17,18 @@ function CartPage() {
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [orderError, setOrderError] = useState(null);
-
-  // Local state for managing UI during updates, separate from global cart loading
   const [isUpdatingLocal, setIsUpdatingLocal] = useState(false);
 
   const handleQuantityChange = async (cartId, newQuantity) => {
     if (newQuantity < 1) return;
     setIsUpdatingLocal(true);
-    await updateCartItemQuantity(cartId, newQuantity); // Use context function
+    await updateCartItemQuantity(cartId, newQuantity);
     setIsUpdatingLocal(false);
   };
 
   const handleRemoveItem = async (cartId) => {
     setIsUpdatingLocal(true);
-    await removeFromCart(cartId); // Use context function
+    await removeFromCart(cartId);
     setIsUpdatingLocal(false);
   };
 
@@ -49,22 +46,22 @@ function CartPage() {
     setIsUpdatingLocal(false);
   };
 
-  if (loadingCart) { // Use loadingCart from context
+  if (loadingCart) {
     return <div className="app-container"><p>Loading cart...</p></div>;
   }
 
-  if (!cartItems || cartItems.length === 0) { // Check cartItems from context
+  if (!cartItems || cartItems.length === 0) {
     return (
       <div className="app">
         <div className="app-container">
           <div className="empty-cart">
             <h2>🛒 Your Cart is Empty</h2>
-            <p>Start shopping to add items to your cart</p>
+            <p style={{ color: '#64748b', marginBottom: '1.5rem' }}>Discover great books and add them to your cart.</p>
             <button 
               className="btn btn-primary"
               onClick={() => navigate('/')}
             >
-              Continue Shopping
+              Browse Catalog
             </button>
           </div>
         </div>
@@ -76,59 +73,71 @@ function CartPage() {
     <div className="app">
       <div className="app-container">
         <button className="btn btn-secondary" onClick={() => navigate('/')}>
-          ← Continue Shopping
+          ← Continue Browsing
         </button>
 
-        <h2 style={{ marginTop: '1.5rem' }}>Shopping Cart ({cartItems.length} items)</h2>
+        <h2 style={{ marginTop: '1.5rem', color: '#0f172a' }}>Shopping Cart ({cartItems.length} items)</h2>
 
-        {error && console.error("CartPage error from context:", error)} {/* Log error for visibility */}
-        {error && <p style={{ color: 'red' }}>{error}</p>} {/* Display error from context */}
+        {error && <p style={{ color: '#ef4444' }}>{error}</p>}
 
         <div className="cart-container">
           <div className="cart-items">
-            {cartItems.map((item) => ( // Iterate over cartItems from context
-              <div key={item.cart_id} className="cart-item"> {/* Assuming cart_id is unique for cart items */}
-                <div className="cart-item-emoji">📚</div>
-                <div className="cart-item-info">
-                  <h4>{item.title}</h4>
-                  <div>{item.author}</div>
-                  <div className="cart-item-price">${item.price}</div>
-                </div>
-                <div>
-                  <input
-                    type="number"
-                    min="1"
-                    value={item.quantity}
-                    onChange={(e) => handleQuantityChange(item.cart_id, parseInt(e.target.value))}
+            {cartItems.map((item) => {
+              const coverUrl = item.cover_image || `https://covers.openlibrary.org/b/isbn/${item.isbn}-M.jpg`;
+              return (
+                <div key={item.cart_id} className="cart-item">
+                  <div className="cart-item-cover-wrapper">
+                    <img
+                      src={coverUrl}
+                      alt={item.title}
+                      className="cart-item-cover-img"
+                      onError={(e) => {
+                        e.target.style.display = 'none';
+                      }}
+                    />
+                  </div>
+                  <div className="cart-item-info">
+                    <h4>{item.title}</h4>
+                    <div className="cart-item-author">by {item.author}</div>
+                    <div className="cart-item-price">${Number(item.price).toFixed(2)}</div>
+                  </div>
+                  <div>
+                    <input
+                      type="number"
+                      min="1"
+                      value={item.quantity}
+                      onChange={(e) => handleQuantityChange(item.cart_id, parseInt(e.target.value))}
+                      disabled={isUpdatingLocal}
+                      style={{ width: '65px', padding: '0.5rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                    />
+                  </div>
+                  <div style={{ fontWeight: '700', color: '#0f172a' }}>
+                    ${(item.price * item.quantity).toFixed(2)}
+                  </div>
+                  <button
+                    className="btn btn-danger"
+                    onClick={() => handleRemoveItem(item.cart_id)}
                     disabled={isUpdatingLocal}
-                    style={{ width: '60px', padding: '0.5rem' }}
-                  />
+                    style={{ padding: '0.4rem 0.6rem', fontSize: '0.85rem' }}
+                    title="Remove item"
+                  >
+                    ✕
+                  </button>
                 </div>
-                <div style={{ fontWeight: 'bold' }}>
-                  ${(item.price * item.quantity).toFixed(2)}
-                </div>
-                <button
-                  className="btn btn-danger"
-                  onClick={() => handleRemoveItem(item.cart_id)}
-                  disabled={isUpdatingLocal}
-                  style={{ padding: '0.5rem', fontSize: '0.875rem' }}
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="cart-summary">
-            <h3 style={{ marginTop: 0 }}>Order Summary</h3>
+            <h3 style={{ marginTop: 0, color: '#0f172a' }}>Order Summary</h3>
 
             <div className="summary-item">
               <span>Subtotal:</span>
-              <span>${cartTotal}</span> {/* Use cartTotal from context */}
+              <span style={{ fontWeight: '600' }}>${cartTotal}</span>
             </div>
             <div className="summary-item">
               <span>Shipping:</span>
-              <span>FREE</span>
+              <span style={{ color: '#10b981', fontWeight: '600' }}>FREE</span>
             </div>
             <div className="summary-item">
               <span>Tax:</span>
@@ -137,40 +146,41 @@ function CartPage() {
 
             <div className="summary-total">
               <span>Total:</span>
-              <span>${cartTotal}</span> {/* Use cartTotal from context */}
+              <span>${cartTotal}</span>
             </div>
 
             <div className="form-group">
+              <label style={{ fontSize: '0.85rem' }}>Customer Details for Receipt:</label>
               <input
                 type="text"
-                placeholder="Your name"
+                placeholder="Your full name"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                style={{ width: '100%', padding: '0.5rem', marginBottom: '0.5rem' }}
+                style={{ width: '100%', padding: '0.6rem', marginBottom: '0.6rem' }}
               />
               <input
                 type="email"
-                placeholder="Email address"
+                placeholder="Email address (for confirmation)"
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
-                style={{ width: '100%', padding: '0.5rem' }}
+                style={{ width: '100%', padding: '0.6rem' }}
               />
             </div>
-            {orderError && <p style={{ color: 'red' }}>{orderError}</p>}
+            {orderError && <p style={{ color: '#ef4444', fontSize: '0.88rem', margin: '0.5rem 0' }}>{orderError}</p>}
 
             <button
               className="btn btn-success"
               onClick={handleCheckout}
-              disabled={isUpdatingLocal || cartItems.length === 0} // Disable if updating or cart is empty
-              style={{ width: '100%' }}
+              disabled={isUpdatingLocal || cartItems.length === 0}
+              style={{ width: '100%', padding: '0.85rem', fontSize: '1rem', marginTop: '0.5rem' }}
             >
-              🎉 Proceed to Checkout
+              🎉 Place Order
             </button>
 
             <button
               className="btn btn-secondary"
               onClick={() => navigate('/')}
-              style={{ width: '100%', marginTop: '0.75rem' }}
+              style={{ width: '100%', marginTop: '0.75rem', padding: '0.65rem' }}
             >
               Continue Shopping
             </button>

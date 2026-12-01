@@ -6,7 +6,7 @@ const money = (n) => Math.round(n * 100) / 100;
 
 async function loadCart() {
   const items = await all(`
-    SELECT c.id AS cart_id, c.quantity, b.id AS book_id, b.title, b.author, b.price, b.stock,
+    SELECT c.id AS cart_id, c.quantity, b.id AS book_id, b.title, b.author, b.price, b.stock, b.isbn, b.cover_image,
            ROUND(b.price * c.quantity, 2) AS line_total
     FROM cart c JOIN books b ON c.book_id = b.id
     ORDER BY c.added_at DESC, c.id DESC

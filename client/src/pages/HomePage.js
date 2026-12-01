@@ -135,15 +135,33 @@ function HomePage() {
 }
 
 function ProductCard({ product }) {
+  const [imgError, setImgError] = useState(false);
+  const coverUrl = product.cover_image || `https://covers.openlibrary.org/b/isbn/${product.isbn}-M.jpg`;
+
   return (
     <Link to={`/product/${product.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
       <div className="product-card">
-        <div className="product-emoji">📚</div>
+        <div className="book-cover-wrapper">
+          {!imgError ? (
+            <img
+              src={coverUrl}
+              alt={product.title}
+              className="book-cover-img"
+              loading="lazy"
+              onError={() => setImgError(true)}
+            />
+          ) : (
+            <div className="book-cover-fallback">
+              <span className="book-cover-fallback-icon">📖</span>
+              <span className="book-cover-fallback-title">{product.title}</span>
+            </div>
+          )}
+        </div>
         <span className="product-category-badge">{product.genre}</span>
         <h3 className="product-name">{product.title}</h3>
-        <div className="product-author">{product.author}</div>
-        <div className="product-price">${product.price}</div>
-        <div className="product-stock">
+        <div className="product-author">by {product.author}</div>
+        <div className="product-price">${Number(product.price).toFixed(2)}</div>
+        <div className={`product-stock ${product.stock === 0 ? 'out' : ''}`}>
           {product.stock > 0 ? `In Stock (${product.stock})` : 'Out of Stock'}
         </div>
       </div>

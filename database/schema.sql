@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS books (
   description TEXT,
   price REAL NOT NULL CHECK (price >= 0),
   stock INTEGER NOT NULL CHECK (stock >= 0),
+  cover_image TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_books_genre ON books(genre);
